@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>บันทึกนักสืบปอด</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet" />
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+        }
+        /* Custom CSS for SVG icons to work properly in HTML */
+        .icon {
+            display: inline-block;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            fill: none;
+            stroke: currentColor;
+        }
+    </style>
+</head>
+<body class="bg-teal-50 flex items-center justify-center p-4 min-h-screen">
+
+    <div id="game-container" class="w-full max-w-2xl bg-white rounded-3xl shadow-xl p-8 md:p-12 text-center transform transition-all duration-300 hover:shadow-2xl border-4 border-cyan-300">
+        <!-- The game content will be rendered here by JavaScript -->
+    </div>
+
+    <script>
+        // SVG icon definitions for use in the JavaScript
+        const ClockIcon = (className) => `
+            <svg xmlns="http://www.w3.org/2000/svg" class="${className} icon" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+        `;
+        const CheckCircleIcon = (className) => `
+            <svg xmlns="http://www.w3.org/2000/svg" class="${className} icon" viewBox="0 0 24 24">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-8.08"></path>
+                <polyline points="22 4 12 14.01 9 11.01"></polyline>
+            </svg>
+        `;
+        const TimesCircleIcon = (className) => `
+            <svg xmlns="http://www.w3.org/2000/svg" class="${className} icon" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="15" y1="9" x2="9" y2="15"></line>
+                <line x1="9" y1="9" x2="15" y2="15"></line>
+            </svg>
+        `;
+        const RedoIcon = (className) => `
+            <svg xmlns="http://www.w3.org/2000/svg" class="${className} icon" viewBox="0 0 24 24">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.79 2.91L3 8"></path>
+                <path d="M3 3v5h5"></path>
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.79-2.91L21 16"></path>
+                <path d="M21 21v-5h-5"></path>
+            </svg>
+        `;
+
+        const gameContainer = document.getElementById('game-container');
+        
+        let time = 0;
+        let isActive = false;
+        let status = 'ready'; // 'ready', 'running', 'failed', 'passed'
+        let message = 'พร้อมแล้วหรือยัง?';
+        let highScore = 0;
+        let countdown = null;
+        let timerInterval;
+        let countdownTimeout;
+        const maxTime = 60;
+
+        const countdownSound = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
+        const startSound = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3');
+
+        // Function to load the high score from localStorage
+        function loadHighScore() {
+            const savedHighScore = localStorage.getItem('lungDetectiveHighScore');
+            if (savedHighScore) {
+                highScore = parseInt(savedHighScore, 10);
+            }
+        }
+
+        // Function to save the high score to localStorage
+        function saveHighScore() {
+            localStorage.setItem('lungDetectiveHighScore', highScore.toString());
+        }
+
+        // Function to update the motivational message
+        function updateMessage(currentTime) {
+            if (currentTime < 10) {
+                message = "ตั้งสมาธิให้ดี! เริ่มจับเวลาแล้ว";
+            } else if (currentTime < 30) {
+                message = "ดีมาก! เวลาเดินไปเรื่อยๆ นะ";
+            } else if (currentTime < 60) {
+                message = "ยอดเยี่ยม! อีกไม่นานก็จะครบแล้ว";
+            } else {
+                message = "เหลือเชื่อ! คุณทำได้ดีที่สุดแล้ว!";
+            }
+        }
+
+        // Renders the game UI based on the current state
+        function render() {
+            let characterHtml = '';
+            let iconComponent = '';
+
+            switch (status) {
+                case 'ready':
+                    iconComponent = ClockIcon("w-24 h-24 text-teal-600");
+                    break;
+                case 'running':
+                    iconComponent = ClockIcon("w-24 h-24 text-teal-600 animate-[pulse_2s_infinite]");
+                    break;
+                case 'failed':
+                    iconComponent = TimesCircleIcon("w-24 h-24 text-red-500 animate-[wiggle_1s_ease-in-out_infinite]");
+                    break;
+                case 'passed':
+                    iconComponent = CheckCircleIcon("w-24 h-24 text-green-500 animate-spin");
+                    break;
+                default:
+                    iconComponent = ClockIcon("w-24 h-24 text-teal-600");
+            }
+
+            // Using inline SVG for simplicity in a single HTML file
+            characterHtml = `
+                <div class="p-8 bg-cyan-200 rounded-full shadow-lg border-4 border-white transform scale-100 animate-none">
+                    ${iconComponent}
+                </div>
+            `;
+            
+            let mainContentHtml = '';
+
+            if (countdown !== null && countdown > 0) {
+                mainContentHtml = `
+                    <div class="text-9xl font-extrabold text-teal-500 mb-4 font-mono animate-fade-in">${countdown}</div>
+                `;
+            } else {
+                mainContentHtml = `
+                    <div class="text-6xl md:text-8xl lg:text-9xl font-extrabold text-cyan-600 mb-4 font-mono">${time}</div>
+                `;
+            }
+
+            let buttonHtml = '';
+            if (!isActive && status === 'ready' && countdown === null) {
+                buttonHtml = `
+                    <button id="startButton" class="bg-teal-500 hover:bg-teal-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition-all duration-300 hover:scale-105">
+                        ${CheckCircleIcon("inline-block w-6 h-6 mr-2")} เริ่ม
+                    </button>
+                `;
+            } else if (isActive) {
+                buttonHtml = `
+                    <button id="stopButton" class="bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition-all duration-300 hover:scale-105">
+                        ${TimesCircleIcon("inline-block w-6 h-6 mr-2")} หยุด
+                    </button>
+                `;
+            } else if (countdown !== null && countdown > 0) {
+                 buttonHtml = `
+                    <button disabled class="bg-gray-400 text-white font-bold py-3 px-8 rounded-full shadow-lg">
+                        ${ClockIcon("inline-block w-6 h-6 mr-2")} กำลังนับถอยหลัง...
+                    </button>
+                `;
+            } else if (!isActive && status !== 'ready') {
+                 buttonHtml = `
+                    <button id="resetButton" class="bg-gray-400 hover:bg-gray-500 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition-all duration-300 hover:scale-105">
+                        ${RedoIcon("inline-block w-6 h-6 mr-2")} เริ่มใหม่
+                    </button>
+                `;
+            }
+
+            const progressPercentage = (time / maxTime) * 100;
+            const introScreenHtml = `
+                <div class="flex flex-col items-center justify-center text-center p-4">
+                    <h1 class="text-4xl md:text-5xl lg:text-6xl font-bold text-gray-800 mb-6">
+                        <span class="text-transparent bg-clip-text bg-gradient-to-r from-teal-500 to-cyan-500">
+                            ปอดของคุณฟิตแค่ไหน?
+                        </span>
+                    </h1>
+                    <p class="text-xl md:text-2xl text-cyan-700 mb-8">
+                        ตะลุยด่านพิชิตสุขภาพ ในชุดกิจกรรมวัยใสปอดฟิตสู้วิกฤต PM 2.5
+                    </p>
+                    <div class="w-full max-w-sm mb-8 p-6 bg-cyan-50 rounded-2xl shadow-inner border-2 border-cyan-200">
+                        <h2 class="text-2xl font-bold text-gray-700 mb-4">วิธีการเล่น</h2>
+                        <ol class="list-decimal list-inside text-left text-gray-600 space-y-2">
+                            <li>เมื่อพร้อมแล้วให้กดปุ่ม <span class="font-bold text-teal-600">"เริ่ม"</span></li>
+                            <li>กลั้นหายใจให้ได้นานที่สุด</li>
+                            <li>เมื่อรู้สึกไม่ไหวแล้วให้กดปุ่ม <span class="font-bold text-red-500">"หยุด"</span></li>
+                            <li>หน้าจอจะแสดงผลสรุปความแข็งแรงของปอดของคุณ</li>
+                        </ol>
+                    </div>
+                    <button id="startIntroButton" class="bg-teal-500 hover:bg-teal-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transform transition-all duration-300 hover:scale-105">
+                        ${CheckCircleIcon("inline-block w-6 h-6 mr-2")} เริ่มการทดสอบ
+                    </button>
+                </div>
+            `;
+            
+            if (isIntroVisible) {
+                gameContainer.innerHTML = introScreenHtml;
+                document.getElementById('startIntroButton').addEventListener('click', handleStartCountdown);
+            } else {
+                gameContainer.innerHTML = `
+                    <h1 class="text-4xl md:text-5xl lg:text-6xl font-bold text-gray-800 mb-6">
+                        <span class="text-transparent bg-clip-text bg-gradient-to-r from-teal-500 to-cyan-500">
+                            บันทึกนักสืบปอด
+                        </span>
+                    </h1>
+                    <div class="flex items-center justify-center mb-8">
+                        ${characterHtml}
+                    </div>
+                    ${mainContentHtml}
+                    <div class="text-2xl md:text-3xl text-gray-600 font-semibold mb-8 h-12 flex items-center justify-center">
+                        <p class="text-cyan-700">${message}</p>
+                    </div>
+                    <div class="flex justify-center space-x-4">
+                        ${buttonHtml}
+                    </div>
+                    <div class="mt-8 text-xl text-gray-500 font-medium">
+                        สถิติสูงสุด: ${highScore} วินาที
+                    </div>
+                    <div class="w-full bg-cyan-200 rounded-full h-4 mt-8">
+                        <div
+                            class="bg-gradient-to-r from-teal-300 to-cyan-500 h-4 rounded-full transition-all duration-1000"
+                            style="width: ${Math.min(progressPercentage, 100)}%;">
+                        </div>
+                    </div>
+                `;
+
+                if (document.getElementById('startButton')) {
+                    document.getElementById('startButton').addEventListener('click', handleStartCountdown);
+                }
+                if (document.getElementById('stopButton')) {
+                    document.getElementById('stopButton').addEventListener('click', handleStop);
+                }
+                if (document.getElementById('resetButton')) {
+                    document.getElementById('resetButton').addEventListener('click', handleReset);
+                }
+            }
+        }
+
+        // Game state and handlers
+        let isIntroVisible = true;
+        
+        function handleStartCountdown() {
+            isIntroVisible = false;
+            countdown = 3;
+            status = 'running';
+            message = "กำลังจะเริ่ม...";
+            time = 0;
+            render();
+            startCountdown();
+        }
+
+        function startCountdown() {
+            countdownSound.play();
+            countdownTimeout = setTimeout(() => {
+                countdown -= 1;
+                if (countdown > 0) {
+                    render();
+                    startCountdown();
+                } else if (countdown === 0) {
+                    startSound.play();
+                    isActive = true;
+                    status = 'running';
+                    message = "เริ่ม! กลั้นหายใจไว้";
+                    render();
+                    startTimer();
+                }
+            }, 1000);
+        }
+
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                time++;
+                updateMessage(time);
+                render();
+            }, 1000);
+        }
+
+        function handleStop() {
+            clearInterval(timerInterval);
+            clearTimeout(countdownTimeout);
+            isActive = false;
+            
+            // Pause and reset all audio
+            countdownSound.pause();
+            countdownSound.currentTime = 0;
+            startSound.pause();
+            startSound.currentTime = 0;
+
+            if (time > highScore) {
+                highScore = time;
+                saveHighScore();
+            }
+            let resultMessage = '';
+            let resultStatus = '';
+            const finalTime = time;
+
+            // Logic to determine the result message and status
+            if (finalTime > 50) {
+                resultMessage = `สุดยอด! คุณกลั้นหายใจได้ ${finalTime} วินาที!`;
+                resultStatus = 'passed';
+            } else if (finalTime >= 41 && finalTime <= 50) {
+                resultMessage = `คุณกลั้นหายใจได้ ${finalTime} วินาที! ดีมาก!`;
+                resultStatus = 'passed';
+            } else if (finalTime >= 31 && finalTime <= 40) {
+                resultMessage = `คุณกลั้นหายใจได้ ${finalTime} วินาที! ดี!`;
+                resultStatus = 'passed';
+            } else if (finalTime >= 21 && finalTime <= 30) {
+                resultMessage = `คุณกลั้นหายใจได้ ${finalTime} วินาที! ปกติ.`;
+                resultStatus = 'passed';
+            } else if (finalTime >= 11 && finalTime <= 20) {
+                resultMessage = `คุณกลั้นหายใจได้ ${finalTime} วินาที! ไม่ค่อยดี.`;
+                resultStatus = 'failed';
+            } else if (finalTime >= 0 && finalTime <= 10) {
+                resultMessage = `คุณกลั้นหายใจได้ ${finalTime} วินาที! ผิดปกติ.`;
+                resultStatus = 'failed';
+            } else {
+                resultMessage = `เกิดข้อผิดพลาดในการคำนวณผลลัพธ์.`;
+                resultStatus = 'failed';
+            }
+            status = resultStatus;
+            message = resultMessage;
+            render();
+        }
+
+        function handleReset() {
+            clearInterval(timerInterval);
+            clearTimeout(countdownTimeout);
+            isActive = false;
+            time = 0;
+            countdown = null;
+            status = 'ready';
+            message = "พร้อมแล้วหรือยัง?";
+            isIntroVisible = true;
+            
+            // Pause and reset all audio
+            countdownSound.pause();
+            countdownSound.currentTime = 0;
+            startSound.pause();
+            startSound.currentTime = 0;
+            
+            render();
+        }
+
+        // Initial setup
+        window.onload = () => {
+            loadHighScore();
+            render();
+        };
+
+    </script>
+</body>
+</html>
